@@ -173,7 +173,13 @@ export async function joinGoogleMeeting(
     // - "Ask to join" — cookies didn't load (fallback to anonymous)
     // Selectores bilingües: el texto del botón sigue el idioma de la cuenta de
     // Google, que puede estar en español (ej. area@humansoftware.mx).
-    const joinNowSelector = 'button:has-text("Join now"), button:has-text("Unirse ahora")';
+    // Google Meet renames this button to "Join anyway" / "Unirse de todos modos" when
+    // the room is opened outside the event's scheduled window — which is exactly what
+    // a bot joining a running-late or already-ended meeting sees. Matching only the
+    // on-time wording made waitForSelector time out after 30s and fail the join.
+    const joinNowSelector = 'button:has-text("Join now"), button:has-text("Unirse ahora"), ' +
+      'button:has-text("Join anyway"), button:has-text("Unirse de todos modos"), ' +
+      'button:has-text("Participar de todos modos")';
     const switchHereSelector = 'button:has-text("Switch here"), button:has-text("Cambiar aquí")';
     const askToJoinSelector = googleJoinButtonSelectors[0];
 
