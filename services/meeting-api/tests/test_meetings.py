@@ -455,3 +455,44 @@ class TestGetParticipants:
             f"/bots/{TEST_PLATFORM}/{TEST_NATIVE_MEETING_ID}/participants"
         )
         assert resp.status_code == 403
+
+
+class TestStatusTransitionIdempotency:
+    """Re-firing the status a meeting is already in must be a benign no-op.
+
+    The bot retries its status callback when the response is slow or lost, and the
+    retry carries the status it already reported. Before this, only terminal statuses
+    were treated as idempotent, so a retried 'joining' was rejected; the bot gave up
+    with "server rejected after 5 attempts" and aborted the join. A slow callback cost
+    the whole meeting.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "status",
+        [
+            MeetingStatus.JOINING,
+            MeetingStatus.ACTIVE,
+            MeetingStatus.COMPLETED,
+            MeetingStatus.FAILED,
+        ],
+    )
+    async def test_same_status_refire_is_accepted(self, mock_db, status):
+        from meeting_api.meetings import update_meeting_status
+
+        meeting = make_meeting(status=status.value)
+        ok = await update_meeting_status(meeting, status, mock_db)
+
+        assert ok is True, f"re-firing '{status.value}' must be accepted, not rejected"
+        assert meeting.status == status.value
+
+    @pytest.mark.asyncio
+    async def test_genuinely_invalid_transition_is_still_rejected(self, mock_db):
+        """Idempotency must not turn the state machine into a free-for-all."""
+        from meeting_api.meetings import update_meeting_status
+
+        meeting = make_meeting(status=MeetingStatus.COMPLETED.value)
+        ok = await update_meeting_status(meeting, MeetingStatus.JOINING, mock_db)
+
+        assert ok is False
+        assert meeting.status == MeetingStatus.COMPLETED.value

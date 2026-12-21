@@ -159,11 +159,17 @@ async def update_meeting_status(
         # completed meeting (~30 in 90 min in prod logs). Now: log at DEBUG +
         # return True so callers' `if not success` short-circuit doesn't break
         # post-meeting tasks (per the documented race comment in callbacks.py).
-        terminal = {MeetingStatus.COMPLETED, MeetingStatus.FAILED}
-        if current_status == new_status and current_status in terminal:
+        # Re-firing the status the meeting is ALREADY in is a no-op, whatever that
+        # status is — not just the terminal ones. The bot retries its status callback
+        # when the response is slow or lost, and the retry carries the same status it
+        # already reported. Rejecting it made the bot give up with
+        # "server rejected after 5 attempts" and abort the join, so a slow callback on
+        # 'joining' cost the whole meeting. Observed in prod 2026-12-21: four
+        # 'joining' -> 'joining' warnings followed by join_failure on a live meeting.
+        if current_status == new_status:
             logger.debug(
                 f"Idempotent re-fire of '{current_status.value}' for meeting {meeting.id} "
-                f"(documented race; benign no-op; see callbacks.py:217)"
+                f"(benign no-op: status already set; see callbacks.py:217)"
             )
             return True
         logger.warning(f"Invalid status transition '{current_status.value}' -> '{new_status.value}' for meeting {meeting.id}")
